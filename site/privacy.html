@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Privacy policy: Poke UI</title>
+  <meta name="description" content="Poke UI keeps every note in your browser's extension storage. Nothing is sent anywhere.">
+  <meta name="theme-color" content="#f4ecdc">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <div class="page">
+    <header class="mast">
+      <a class="lockup" href="./" aria-label="Poke UI home"><img src="assets/logo.svg" alt="" width="36" height="36"><span class="wordmark">Poke UI</span></a>
+      <nav aria-label="Page"><a href="./">Back to Poke UI</a></nav>
+    </header>
+
+    <main>
+      <article class="doc">
+        <h1>Privacy policy</h1>
+        <p class="fine updated">Last updated: 2026-09-30</p>
+
+        <h2>What it handles</h2>
+        <p>Poke UI only runs on a page after you activate it there with its toolbar icon, and it only records the elements you annotate. For each note it stores:</p>
+        <ul>
+          <li>the page URL (notes are filed under the URL without its <code>#hash</code>; each note also keeps the full URL),</li>
+          <li>your note text,</li>
+          <li>a CSS selector for the element,</li>
+          <li>an HTML snippet of the element, up to 400 characters,</li>
+          <li>the element’s size and position on the page,</li>
+          <li>a few computed styles (colors, fonts, spacing, size).</li>
+        </ul>
+        <p>It also stores two preferences: the marker color and the theme.</p>
+
+        <h2>Where it is stored</h2>
+        <p>Only in the browser’s extension storage (<code>chrome.storage.local</code>) on your device.</p>
+
+        <h2>Sharing</h2>
+        <p>Nothing is sent anywhere. Poke UI has no servers, analytics, ads, remote code or third parties.</p>
+
+        <h2>Clipboard</h2>
+        <p>Notes reach the clipboard only when you click a copy button. What you do with the pasted text is up to you and your tools.</p>
+
+        <h2>Deletion</h2>
+        <p>Delete a single note or use Clear all in the panel. Uninstalling the extension removes all stored data.</p>
+
+        <h2>Limited Use</h2>
+        <p>The use of information received from this extension complies with the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+
+        <h2>Contact</h2>
+        <p><a href="https://github.com/mwmdev/poke-ui/issues">github.com/mwmdev/poke-ui/issues</a></p>
+      </article>
+    </main>
+
+    <footer class="foot">
+      <span>Poke UI, a free extension for Chromium browsers</span>
+      <a href="./">Home</a>
+    </footer>
+  </div>
+</body>
+</html>

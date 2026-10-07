@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Poke UI: precise UI instructions for your AI coding agent</title>
+  <meta name="description" content="A free Chromium extension. Click an element, say what should change, and your AI coding agent gets the note plus the element’s selector, box, styles and HTML, so it doesn’t have to hunt for the element or ask which one you meant.">
+  <meta name="theme-color" content="#f4ecdc">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <script>if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !location.hash) document.documentElement.classList.add('hero-pending');</script>
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="mast">
+      <a class="lockup" href="./" aria-label="Poke UI home"><img src="assets/logo.svg" alt="" width="36" height="36"><span class="wordmark">Poke UI</span></a>
+      <nav aria-label="Page"><a href="#how">How it works</a><a href="#paste">What you paste</a><a href="#privacy">Privacy</a></nav>
+    </header>
+
+    <main>
+      <section class="hero grid">
+        <div class="hero-text">
+          <div class="marked" id="mark-1">
+            <span class="hl" aria-hidden="true"></span>
+            <button type="button" class="pin" id="pin-1" aria-label="Note 1" aria-expanded="true" aria-controls="note-editor-1">1</button>
+            <h1>Poke it.<br> Your coding agent knows exactly where.</h1>
+          </div>
+          <div class="editor hero-editor" id="note-editor-1" role="group" aria-label="Note 1">
+            <div class="meta"><span class="num">1</span><span class="sel">h1</span></div>
+            <div class="field"><textarea id="note-1" rows="1" aria-label="Note" placeholder="Note" autocomplete="off" readonly>Reduce the gap between this headline and the paragraph to 24px.</textarea><span class="enter-hint" aria-hidden="true" title="Enter to save"><svg viewBox="0 0 24 24"><path d="M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4"/></svg></span></div>
+          </div>
+          <p class="lede">Click an element on any page and type what should change. Poke UI hands your AI coding agent that note plus exactly which element you mean: its selector, box, styles and HTML. The agent doesn’t have to hunt for the element or ask you back, so it spends fewer tokens and each round of UI changes goes faster.</p>
+          <div class="actions">
+            <a class="button" href="https://chromewebstore.google.com/detail/hlkanbaojcleifedphmafpooaembmbfn">Add to Chrome</a>
+            <p class="fine">Free for Chrome, Brave and other Chromium browsers</p>
+          </div>
+        </div>
+      </section>
+
+      <figure class="film grid">
+        <div class="frame">
+          <video id="demo" src="assets/demo.mp4" poster="assets/demo-poster.webp" width="1280" height="800" muted loop playsinline preload="metadata" controls aria-label="Demo: clicking elements on a page, typing notes, copying them as markdown and pasting into an assistant"></video>
+        </div>
+        <figcaption class="margin">
+          <span>Demo, 21 seconds. Click the toolbar icon, click elements and type notes, copy them all, paste into a coding agent.</span>
+        </figcaption>
+      </figure>
+
+      <section id="how" class="section grid" aria-labelledby="how-title">
+        <h2 id="how-title">Click the toolbar icon on any tab. The notes panel opens there.</h2>
+        <ol class="steps">
+          <li>
+            <img src="assets/screenshot-1-annotate.webp" width="1280" height="800" loading="lazy" alt="Two numbered pins on a plant shop page and the note editor open under a third button">
+            <div class="step-text">
+              <span class="step">01</span>
+              <h3>Point at anything. Say what should change.</h3>
+              <p>Click an element and type the change. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels and <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line break. Each note becomes a numbered pin on its element.</p>
+            </div>
+          </li>
+          <li>
+            <img src="assets/screenshot-2-panel.webp" width="1280" height="800" loading="lazy" alt="The notes panel in dark theme with the marker colors open and teal pins on the page">
+            <div class="step-text">
+              <span class="step">02</span>
+              <h3>Every note in one list, ready to copy.</h3>
+              <p>Copy or delete one note, or copy them all. Pick a pin color (Rust, Ochre, Moss, Teal or Plum) and a light, dark or automatic theme for the panel.</p>
+            </div>
+          </li>
+          <li>
+            <img src="assets/screenshot-3-handoff.webp" width="1280" height="800" loading="lazy" alt="Three annotations pasted as markdown into a terminal assistant">
+            <div class="step-text">
+              <span class="step">03</span>
+              <h3>Paste it into your assistant.</h3>
+              <p><b>Copy all</b> puts every note on the page on the clipboard as one markdown document for Claude Code, Codex, Cursor or any other coding agent.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section id="paste" class="section" aria-labelledby="paste-title">
+        <div class="grid">
+          <h2 id="paste-title">A small, precise bug report for each remark.</h2>
+          <p class="intro">“Make the button bigger” is hard to act on without the page in front of you. So each note carries what a coding agent needs to find the element.</p>
+        </div>
+
+        <div class="try">
+          <div class="stage" id="stage">
+            <p class="try-hint" id="try-hint" hidden>Try it on this page: click a line below, or tab to it and press <kbd>Enter</kbd>. Type a note and press <kbd>Enter</kbd> to save.</p>
+            <dl class="fields" id="fields">
+              <div><dt>Note</dt><dd>Your text</dd></div>
+              <div><dt>URL</dt><dd>The full page URL</dd></div>
+              <div><dt>Selector</dt><dd>A CSS selector that matches only that element, anchored at a unique <code>id</code> when there is one</dd></div>
+              <div><dt>Box</dt><dd>Position and size in document pixels</dd></div>
+              <div><dt>Styles</dt><dd>14 computed properties: color, background, font, spacing, border, display and size</dd></div>
+              <div><dt>HTML</dt><dd>The element’s markup, cut at 400 characters</dd></div>
+            </dl>
+          </div>
+
+          <div class="output">
+            <pre class="md" id="md" tabindex="0" aria-label="Sample markdown output"><span class="h"># Annotations</span>
+
+<span class="h">### Annotation 1</span>
+
+Make this the primary button: 48px tall, bolder label
+
+<span class="k">- URL:</span> http://glasshouse.example/subscriptions
+<span class="k">- Selector:</span> `button.cta.fill`
+<span class="k">- Box (document px):</span> x=502 y=582 width=275 height=37
+<span class="k">- Styles:</span> `background-color: rgb(31, 77, 58); border: 1px solid rgb(31, 77, 58); border-radius: 999px; color: rgb(255, 255, 255); display: block; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; font-size: 15px; font-weight: 500; height: 37px; line-height: normal; margin: 4px 0px 0px; padding: 9px 18px; position: static; width: 275.328px`
+
+<span class="f">```html</span>
+&lt;button class="cta fill" data-demo="cta-grower"&gt;Start growing&lt;/button&gt;
+<span class="f">```</span></pre>
+            <div class="output-foot" id="output-foot" hidden>
+              <p class="fine">A demo inside this page: the extension isn’t running and nothing is saved. Note 1 is the one pinned to the headline.</p>
+              <div class="output-actions">
+                <button type="button" class="quiet" id="md-copy">Copy markdown</button>
+                <button type="button" class="quiet" id="md-reset" disabled>Start over</button>
+              </div>
+              <p class="sr-only" id="md-status" role="status"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy" class="section grid" aria-labelledby="privacy-title">
+        <div class="privacy-body">
+          <h2 id="privacy-title">Your notes stay in your browser.</h2>
+          <p>Notes are kept in <code>chrome.storage.local</code> on your device. There are no servers, analytics, ads or remote code, and notes reach the clipboard only when you click a copy button.</p>
+          <table class="perms">
+            <caption>Permissions</caption>
+            <tr><th scope="row">activeTab</th><td>Access to the current tab, granted only when you click the icon</td></tr>
+            <tr><th scope="row">scripting</th><td>Adds the annotation script to that tab at that moment</td></tr>
+            <tr><th scope="row">storage</th><td>Saves notes, marker color and theme on your device</td></tr>
+          </table>
+        </div>
+        <div class="margin aside-note">
+          <p>No host permissions, so no “read and change all your data” warning at install.</p>
+          <p>After a full reload the pins stay hidden until you click the icon again; the notes are still saved. Browsers don’t allow extensions on <code>chrome://</code> pages or the Web Store.</p>
+          <p><a href="privacy.html">Read the privacy policy</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Poke UI, a free extension for Chromium browsers</span>
+      <a href="privacy.html">Privacy policy</a>
+    </footer>
+  </div>
+</body>
+</html>
