@@ -1,49 +1,23 @@
-// Poke UI site: the demo video's play/pause control, and a small page demo that builds Poke UI's markdown from
-// elements on this page. The demo is a copy of the extension's capture and format code (content.js), not the extension.
+// Poke UI site: the home page plays its own demo. Two notes go on this page's headline and button, the panel's Copy all
+// copies them, a simulated assistant gets the paste and edits the stylesheet, and the page changes to match.
+// The notes and the pasted markdown are built from the page's real elements with a copy of the extension's capture and
+// format code (content.js). The assistant is scripted. Nothing is stored and the real clipboard is never touched.
+// The head script sets html.story-on (unless the visitor prefers reduced motion); without it the page is its finished frame.
 
-const still = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
 
-// ---------- video ----------
-// Autoplay unless the visitor prefers reduced motion; then it waits on its poster behind a play button.
-// Either way there is a visible way to stop it.
-{
-  const video = document.getElementById('demo');
-  const caption = video.closest('figure').querySelector('figcaption');
-  const ICON_PLAY = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg>';
-  const ICON_PAUSE = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5h3v11H3zM8 1.5h3v11H8z"/></svg>';
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'quiet';
-  const sync = () => {
-    toggle.innerHTML = video.paused ? ICON_PLAY + 'Play' : ICON_PAUSE + 'Pause';
-  };
-  toggle.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
-  video.addEventListener('play', sync);
-  video.addEventListener('pause', sync);
-  video.controls = false;
-
-  if (still.matches) {
-    const play = document.createElement('button');
-    play.type = 'button';
-    play.className = 'play';
-    play.innerHTML = ICON_PLAY + 'Play demo';
-    play.addEventListener('click', () => {
-      play.remove();
-      caption.append(toggle);
-      video.play();
-      toggle.focus();
-    });
-    video.after(play);
-  } else {
-    caption.append(toggle);
-    video.play().catch(() => {}); // autoplay refused: the button offers Play
+if (root.classList.contains('story-on')) {
+  window.pokeStory = true;
+  try {
+    startStory();
+  } catch (error) {
+    console.error(error);
+    root.classList.remove('story-on');
   }
-  sync();
 }
 
-// ---------- page demo ----------
-{
-  // Same capture and markdown as content.js.
+function startStory() {
+  // ---------- capture and format: the same as content.js ----------
   const SNIPPET_MAX = 400;
   const STYLE_PROPS = [
     'color', 'background-color', 'font-family', 'font-size', 'font-weight', 'line-height',
@@ -84,7 +58,6 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
     const cs = getComputedStyle(el);
     const html = el.outerHTML;
     return {
-      el,
       text,
       url: location.href,
       selector: uniqueSelector(el),
@@ -111,378 +84,353 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
   }
   const formatAll = (notes) => '# Annotations\n\n' + notes.map(formatNote).join('\n');
 
-  const stage = document.getElementById('stage');
-  const md = document.getElementById('md');
-  const status = document.getElementById('md-status');
-  const copyBtn = document.getElementById('md-copy');
-  const resetBtn = document.getElementById('md-reset');
-  const targets = [...document.querySelectorAll('#fields > div')];
-  let editor = null; // { el, target, index }
-  let fresh = -1;
+  // ---------- the page ----------
+  const $ = (id) => document.getElementById(id);
+  const story = $('story');
+  const panel = $('panel');
+  const rows = [...panel.querySelectorAll('.p-row')];
+  const copyBtn = $('p-copy');
+  const term = $('term');
+  const input = $('t-input');
+  const paste = $('t-paste');
+  const outBlocks = [...$('t-out').children]; // Read, Edit (gap), Edit (button), Done
+  const pauseBtn = $('story-pause');
+  const replayBtn = $('story-replay');
+  const button = document.querySelector('#mark-2 .button');
+  const targets = [
+    { el: document.querySelector('#mark-1 h1'), mark: $('mark-1'), pin: $('pin-1'), editor: $('note-editor-1'), field: $('note-1') },
+    { el: button, mark: $('mark-2'), pin: $('pin-2'), editor: $('note-editor-2'), field: $('note-2') },
+  ];
+  const texts = rows.map((r) => r.querySelector('.p-text').textContent.trim());
+  const readHtml = outBlocks[0].innerHTML;
+  const copyHtml = copyBtn.innerHTML;
+  const ICON_PLAY = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg>';
+  const ICON_PAUSE = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5h3v11H3zM8 1.5h3v11H8z"/></svg>';
+  const ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>';
+  const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+  const EASE = 'cubic-bezier(.2, 0, 0, 1)';
+  const notes = [];
 
-  // Note 1 is the editable note on the headline; the visitor's notes follow it, as they would on a real page.
-  // It is not the demo editor below: that one is transient, this one stays open until the visitor closes it.
-  const h1 = document.querySelector('#mark-1 h1');
-  const heroPin = document.getElementById('pin-1');
-  const heroEditor = document.getElementById('note-editor-1');
-  const heroInput = document.getElementById('note-1');
-  const notes = [makeNote(h1, heroInput.value.trim())];
-  const heroSel = heroEditor.querySelector('.sel');
-  heroSel.textContent = notes[0].selector.split(' > ').pop();
-  heroSel.title = notes[0].selector;
-  heroInput.removeAttribute('readonly');
+  // ---------- a clock that can pause, and parts that wait until they are on screen ----------
+  class Cancel extends Error {}
+  const timers = new Set();
+  const waiters = new Set();
+  let paused = false;
+  let finished = false;
+  let held = []; // animations frozen by Pause
 
-  function setHeroOpen(open, focus = true) {
-    if (!open && heroEditor.contains(document.activeElement)) heroPin.focus(); // before it turns hidden
-    heroEditor.classList.toggle('closed', !open);
-    heroPin.setAttribute('aria-expanded', String(open));
-    heroInput.value = notes[0].text; // unsaved text is discarded, so the closed editor never holds extra lines
-    if (!open || !focus) return;
-    heroInput.focus();
-    heroInput.setSelectionRange(heroInput.value.length, heroInput.value.length);
-  }
-  heroInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      const text = heroInput.value.trim();
-      if (!text) return; // like the extension: an empty note isn't saved
-      notes[0] = { ...notes[0], text };
-      fresh = 0;
-      renderMarkdown();
-      status.textContent = 'Note 1 saved. Annotation 1 is in the markdown.';
-      setHeroOpen(false);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      setHeroOpen(false);
-      status.textContent = 'Note cancelled.';
-    }
-  });
-  heroPin.addEventListener('click', () => setHeroOpen(heroEditor.classList.contains('closed')));
-
-  // ---------- hero intro ----------
-  // On load the hero plays a mock of the extension on the headline: a drawn cursor, the hover box, a click, the note
-  // typing itself, Enter, then a click on the pin that reopens the note. It drives the same pin, box and editor the
-  // visitor gets afterwards, and they stay locked until it ends. The page's inline head script sets `hero-pending` (motion
-  // allowed, no #hash); the guard CSS hides the note until this runs.
-  const root = document.documentElement;
-  const hero = document.querySelector('.hero');
-  const marked = h1.parentElement;
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  async function playHeroIntro() {
-    if (!root.classList.contains('hero-pending')) return;
-    const r0 = h1.getBoundingClientRect();
-    if (r0.bottom <= 0 || r0.top >= innerHeight) { // not on screen (restored scroll): nobody would see it
-      root.classList.remove('hero-pending');
-      return;
-    }
-
-    // Start state. The editor keeps its final height throughout, so nothing below it moves.
-    const text = notes[0].text;
-    heroInput.style.minHeight = heroInput.offsetHeight + 'px';
-    heroInput.value = '';
-    heroEditor.classList.add('closed');
-    heroPin.setAttribute('aria-expanded', 'false');
-    heroPin.inert = heroEditor.inert = true;
-    hero.classList.add('fx');
-    root.classList.remove('hero-pending');
-
-    const cursor = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    cursor.setAttribute('class', 'fx-cursor');
-    cursor.setAttribute('width', '26');
-    cursor.setAttribute('height', '26');
-    cursor.setAttribute('viewBox', '0 0 24 24');
-    cursor.setAttribute('aria-hidden', 'true');
-    cursor.innerHTML = '<path d="M5 3l14 7.5-6 1.8-2.4 6.2z" fill="#2a241e" stroke="#f7f2e8" stroke-width="1.5" stroke-linejoin="round"/>';
-    hero.append(cursor);
-
-    // Points are viewport coordinates; the cursor and rings live in the hero, which scrolls with the page.
-    const local = ([x, y]) => { const h = hero.getBoundingClientRect(); return [x - h.left, y - h.top]; };
-    const place = (p) => { const [x, y] = local(p); return `translate(${x - 5.4}px, ${y - 3.25}px)`; }; // the arrow's tip is at (5.4, 3.25)
-    let pos = [r0.right - r0.width * 0.1, r0.bottom + 180];
-    cursor.style.transform = place(pos);
-    const glide = (to, ms) => {
-      const done = cursor.animate([{ transform: place(pos) }, { transform: place(to) }], { duration: ms, easing: 'cubic-bezier(.45, 0, .2, 1)', fill: 'forwards' }).finished;
-      pos = to;
-      return done;
-    };
-    const click = (p) => {
-      const [x, y] = local(p);
-      const ring = document.createElement('span');
-      ring.className = 'fx-ring';
-      ring.style.left = x + 'px';
-      ring.style.top = y + 'px';
-      ring.addEventListener('animationend', () => ring.remove());
-      hero.append(ring);
-    };
-    const fadeIn = (el, ms = 120) => el.animate({ opacity: [0, 1] }, { duration: ms, easing: 'cubic-bezier(.2, 0, 0, 1)' });
-
-    try {
-      while (document.hidden) await new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true }));
-      cursor.animate({ opacity: [0, 1] }, { duration: 200, fill: 'forwards' });
-      await sleep(500);
-
-      // The cursor reaches the headline and the extension's hover box appears.
-      const r = h1.getBoundingClientRect();
-      const over = [r.left + Math.min(r.width * 0.42, 380), r.top + r.height * 0.5];
-      await glide(over, 900);
-      marked.classList.add('hover');
-      await sleep(450);
-
-      // Click: the box is selected and the editor opens on an empty note.
-      click(over);
-      marked.classList.remove('hover');
-      heroPin.setAttribute('aria-expanded', 'true');
-      heroEditor.classList.remove('closed');
-      heroEditor.classList.add('typing');
-      fadeIn(heroEditor);
-      await sleep(500);
-
-      for (let i = 1; i <= text.length; i++) {
-        heroInput.value = text.slice(0, i);
-        await sleep(22 + ((i * 37) % 23));
-      }
-      heroEditor.classList.remove('typing');
-      await sleep(350);
-
-      // Enter: the editor closes and the pin lands on the headline.
-      heroEditor.classList.add('press');
-      await sleep(180);
-      heroEditor.classList.remove('press');
-      setHeroOpen(false);
-      heroPin.classList.add('landed');
-      heroPin.animate({ opacity: [0, 1], transform: ['scale(.6)', 'scale(1)'] }, { duration: 200, easing: 'cubic-bezier(.2, 0, 0, 1)' });
-      await sleep(800);
-
-      // A click on the pin reopens the note.
-      const p = heroPin.getBoundingClientRect();
-      const onPin = [p.left + p.width / 2, p.top + p.height / 2];
-      await glide(onPin, 650);
-      await sleep(120);
-      click(onPin);
-      setHeroOpen(true, false);
-      fadeIn(heroEditor);
-      await sleep(650);
-      await cursor.animate({ opacity: [1, 0] }, { duration: 300, fill: 'forwards' }).finished;
-    } finally {
-      cursor.remove();
-      for (const ring of hero.querySelectorAll('.fx-ring')) ring.remove();
-      marked.classList.remove('hover');
-      heroEditor.classList.remove('typing', 'press');
-      heroPin.classList.remove('landed');
-      hero.classList.remove('fx');
-      heroInput.style.minHeight = '';
-      setHeroOpen(true, false); // whatever happened, the note ends open and editable
-      heroPin.inert = heroEditor.inert = false;
-    }
-  }
-
-  document.documentElement.classList.add('demo-on');
-  document.getElementById('try-hint').hidden = false;
-  document.getElementById('output-foot').hidden = false;
-  md.setAttribute('aria-label', 'Markdown for the notes on this page');
-  for (const t of targets) {
-    t.tabIndex = 0;
-    t.setAttribute('aria-describedby', 'try-hint');
-  }
-
-  const hl = document.createElement('div');
-  hl.className = 'dhl';
-  hl.hidden = true;
-  stage.append(hl);
-
-  const box = (el) => {
-    const s = stage.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    return { left: r.left - s.left, top: r.top - s.top, width: r.width, height: r.height, bottom: r.bottom - s.top };
+  const arm = (t) => {
+    t.at = performance.now();
+    t.id = setTimeout(() => { timers.delete(t); t.resolve(); }, Math.max(0, t.left));
   };
-  function highlight(el) {
-    hl.hidden = !el;
-    if (!el) return;
-    const b = box(el);
-    Object.assign(hl.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+  const sleep = (ms) => new Promise((resolve, reject) => {
+    const t = { left: ms, resolve, reject, id: 0, at: 0 };
+    timers.add(t);
+    if (!paused) arm(t);
+  });
+  function whenInView(region) {
+    return new Promise((resolve, reject) => {
+      const w = {
+        reject,
+        check() {
+          if (paused || document.hidden) return;
+          const { top, bottom } = region();
+          const visible = Math.min(bottom, innerHeight) - Math.max(top, 0);
+          if (visible >= Math.min(bottom - top, innerHeight) * 0.85) { waiters.delete(w); resolve(); }
+        },
+      };
+      waiters.add(w);
+      w.check();
+    });
+  }
+  const checkWaiters = () => { for (const w of [...waiters]) w.check(); };
+  addEventListener('scroll', checkWaiters, { passive: true });
+  addEventListener('resize', checkWaiters);
+  document.addEventListener('visibilitychange', checkWaiters);
+  const regionOf = (...els) => () => {
+    const rects = els.map((e) => e.getBoundingClientRect());
+    return { top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)) };
+  };
+
+  function setPaused(value) {
+    if (value === paused) return;
+    paused = value;
+    if (paused) {
+      for (const t of timers) { clearTimeout(t.id); t.left -= performance.now() - t.at; }
+      held = story.getAnimations({ subtree: true }).filter((a) => a.playState === 'running');
+      held.forEach((a) => a.pause());
+    } else {
+      for (const t of timers) arm(t);
+      held.forEach((a) => a.play());
+      held = [];
+      checkWaiters();
+    }
+    syncControls();
+  }
+  function cancelAll() {
+    const stop = new Cancel();
+    for (const t of timers) { clearTimeout(t.id); t.reject(stop); }
+    timers.clear();
+    for (const w of waiters) w.reject(stop);
+    waiters.clear();
+    story.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+    held = [];
+  }
+  function syncControls() {
+    pauseBtn.innerHTML = paused ? ICON_PLAY + 'Resume' : ICON_PAUSE + 'Pause';
+    if (finished && document.activeElement === pauseBtn) replayBtn.focus({ preventScroll: true }); // a disabled button would drop focus to the page
+    pauseBtn.disabled = finished;
   }
 
-  // ---------- markdown view ----------
-  function line(text) {
-    const frag = document.createDocumentFragment();
-    const key = text.match(/^- [^:]+:/);
-    if (/^#/.test(text)) frag.append(span('h', text));
-    else if (/^`{3,}/.test(text)) frag.append(span('f', text));
-    else if (key) frag.append(span('k', key[0]), text.slice(key[0].length));
-    else frag.append(text);
-    frag.append('\n');
-    return frag;
-  }
-  function span(cls, text) {
+  // ---------- the drawn cursor ----------
+  const cursor = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  cursor.setAttribute('class', 'fx-cursor');
+  cursor.setAttribute('width', '26');
+  cursor.setAttribute('height', '26');
+  cursor.setAttribute('viewBox', '0 0 24 24');
+  cursor.setAttribute('aria-hidden', 'true');
+  cursor.innerHTML = '<path d="M5 3l14 7.5-6 1.8-2.4 6.2z" fill="#2a241e" stroke="#f7f2e8" stroke-width="1.5" stroke-linejoin="round"/>';
+  story.append(cursor);
+  // Points are story-local: the cursor and the rings live in the story, which scrolls with the page, so scrolling never moves them.
+  let pos = [0, 0];
+  const spot = (el, fx = 0.5, fy = 0.5) => {
+    const s = story.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return [r.left - s.left + r.width * fx, r.top - s.top + r.height * fy];
+  };
+  const place = ([x, y]) => `translate(${x - 5.4}px, ${y - 3.25}px)`; // the arrow's tip is at (5.4, 3.25)
+  const glide = (to, ms) => {
+    const done = cursor.animate([{ transform: place(pos) }, { transform: place(to) }], { duration: ms, easing: 'cubic-bezier(.45, 0, .2, 1)', fill: 'forwards' }).finished;
+    pos = to;
+    return done;
+  };
+  const cursorFade = (from, to, ms) => cursor.animate({ opacity: [from, to] }, { duration: ms, fill: 'forwards' });
+  const ring = ([x, y]) => {
+    const r = document.createElement('span');
+    r.className = 'fx-ring';
+    r.style.left = x + 'px';
+    r.style.top = y + 'px';
+    r.addEventListener('animationend', () => r.remove());
+    story.append(r);
+  };
+  const fadeIn = (el, ms = 120) => el.animate({ opacity: [0, 1] }, { duration: ms, easing: EASE });
+
+  // ---------- the terminal ----------
+  const span = (cls, text) => {
     const s = document.createElement('span');
     s.className = cls;
     s.textContent = text;
     return s;
-  }
-  function renderMarkdown() {
-    const out = document.createDocumentFragment();
-    out.append(line('# Annotations'), line(''));
-    notes.forEach((n, i) => {
-      const block = document.createElement('span');
-      block.className = 'block' + (i === fresh ? ' fresh' : '');
-      const lines = formatNote(n, i).split('\n');
-      if (i < notes.length - 1) lines.push(''); // formatAll joins notes with a newline
-      lines.pop();
-      for (const l of lines) block.append(line(l));
-      out.append(block);
-    });
-    md.replaceChildren(out);
-    // formatAll() and the view must agree; the copy button uses formatAll().
-    if (fresh >= 0) {
-      const el = md.querySelectorAll('.block')[fresh];
-      md.scrollTo({ top: el.offsetTop - 12, behavior: still.matches ? 'auto' : 'smooth' });
+  };
+  function markdownNodes(markdown) {
+    const frag = document.createDocumentFragment();
+    for (const text of markdown.split('\n')) {
+      const key = text.match(/^- [^:]+:/);
+      if (/^#/.test(text)) frag.append(span('t-h', text));
+      else if (/^`{3,}/.test(text)) frag.append(span('t-f', text));
+      else if (key) frag.append(span('t-k', key[0]), text.slice(key[0].length));
+      else frag.append(text);
+      frag.append('\n');
     }
-    resetBtn.disabled = notes.length < 2;
+    return frag;
   }
-
-  // ---------- pins ----------
-  const pins = [];
-  function renderPins() {
-    for (const p of pins.splice(0)) p.remove();
-    notes.forEach((n, i) => {
-      if (!stage.contains(n.el)) return; // note 1's pin is the headline's own
-      const pin = document.createElement('button');
-      pin.type = 'button';
-      pin.className = 'dpin';
-      pin.textContent = String(i + 1);
-      pin.setAttribute('aria-label', `Note ${i + 1}`);
-      pin.setAttribute('aria-expanded', String(editor?.index === i));
-      pin.addEventListener('click', () => openEditor(n.el, i));
-      stage.append(pin);
-      pins.push(pin);
-    });
-    placePins();
-  }
-  function placePins() {
-    for (const pin of pins) {
-      const n = notes[Number(pin.textContent) - 1];
-      const b = box(n.el);
-      pin.style.left = b.left - pin.offsetWidth + 3 + 'px';
-      pin.style.top = b.top - 19 + 'px';
+  async function scrollTo(el, to, ms) {
+    const from = el.scrollTop;
+    const steps = Math.max(1, Math.round(ms / 16));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      el.scrollTop = from + (to - from) * (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+      await sleep(16);
     }
   }
+  async function think(line, ms) {
+    line.classList.add('shown');
+    for (let t = 0, i = 0; t < ms; t += 90, i++) {
+      line.innerHTML = `<span class="t-dim">${SPINNER[i % SPINNER.length]}</span> Thinking…`;
+      await sleep(90);
+    }
+    line.innerHTML = readHtml;
+  }
+  function setCopy(done) {
+    copyBtn.innerHTML = done ? ICON_CHECK + 'Copied' : copyHtml;
+  }
 
-  // ---------- editor ----------
-  const indexOfTarget = (el) => notes.findIndex((n) => n.el === el);
-  function openEditor(target, index = indexOfTarget(target)) {
-    closeEditor(false);
-    const existing = index >= 0 ? notes[index] : null;
-    const num = existing ? index + 1 : notes.length + 1;
-    const selector = existing ? existing.selector : uniqueSelector(target);
-
-    const el = document.createElement('div');
-    el.className = 'editor';
-    el.setAttribute('role', 'group');
-    el.setAttribute('aria-label', `Note ${num}`);
-    el.innerHTML = '<div class="meta"><span class="num"></span><span class="sel"></span></div>'
-      + '<div class="field"><textarea rows="1" aria-label="Note" placeholder="Note" autocomplete="off"></textarea>'
-      + '<span class="enter-hint" aria-hidden="true" title="Enter to save"><svg viewBox="0 0 24 24"><path d="M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4"/></svg></span></div>';
-    el.querySelector('.num').textContent = String(num);
-    const sel = el.querySelector('.sel');
+  // ---------- the story ----------
+  async function type(field, text) {
+    for (let i = 1; i <= text.length; i++) {
+      field.textContent = text.slice(0, i);
+      await sleep(22 + ((i * 37) % 23));
+    }
+  }
+  // One note, as in the extension: hover box, click, the editor opens, type, Enter, the pin lands and the panel lists it.
+  async function annotate(i, over) {
+    const t = targets[i];
+    await glide(over, i === 0 ? 900 : 800);
+    t.mark.classList.add('hover');
+    await sleep(450);
+    ring(over);
+    t.mark.classList.remove('hover');
+    t.mark.classList.add('selected');
+    const selector = uniqueSelector(t.el);
+    const sel = t.editor.querySelector('.sel');
     sel.textContent = selector.split(' > ').pop();
     sel.title = selector;
-    const input = el.querySelector('textarea');
-    input.value = existing ? existing.text : '';
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        save(input.value.trim());
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        closeEditor(true);
-        status.textContent = 'Note cancelled.';
-      }
-    });
-    el.addEventListener('focusout', (e) => {
-      if (editor?.el === el && !el.contains(e.relatedTarget) && e.relatedTarget) closeEditor(false);
-    });
+    t.editor.classList.remove('closed');
+    t.editor.classList.add('typing');
+    fadeIn(t.editor);
+    await sleep(500);
+    await type(t.field, texts[i]);
+    t.editor.classList.remove('typing');
+    await sleep(350);
+    t.editor.classList.add('press');
+    await sleep(180);
+    t.editor.classList.remove('press');
+    notes[i] = makeNote(t.el, texts[i]); // captured now, on the page as it is before the edits
+    t.editor.classList.add('closed');
+    t.mark.classList.remove('selected');
+    t.pin.classList.add('landed');
+    t.pin.animate({ opacity: [0, 1], transform: ['scale(.6)', 'scale(1)'] }, { duration: 200, easing: EASE });
+    rows[i].classList.add('shown');
+    fadeIn(rows[i], 200);
+    panel.classList.add('has-notes');
+    panel.dataset.n = String(i + 1);
+    await sleep(600);
+  }
 
-    editor = { el, target, index };
-    stage.append(el);
-    highlight(target);
-    placeEditor();
-    for (const p of pins) p.setAttribute('aria-expanded', String(Number(p.textContent) - 1 === index));
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+  async function part1() {
+    await whenInView(regionOf(targets[0].mark)); // the headline; its note opens below it
+    panel.classList.add('on');
+    await sleep(450);
+    const s = story.getBoundingClientRect();
+    const r = targets[0].el.getBoundingClientRect();
+    const [x, y] = [r.left - s.left, r.top - s.top];
+    pos = [x + r.width * 0.9, y + r.height + 180];
+    cursor.style.transform = place(pos);
+    cursorFade(0, 1, 200);
+    await sleep(350);
+    await annotate(0, [x + Math.min(r.width * 0.42, 380), y + r.height * 0.5]);
   }
-  function placeEditor() {
-    if (!editor) return;
-    const b = box(editor.target);
-    const w = editor.el.offsetWidth;
-    editor.el.style.left = Math.max(0, Math.min(b.left, stage.clientWidth - w)) + 'px';
-    editor.el.style.top = b.bottom + 8 + 'px';
+
+  async function part2() {
+    await whenInView(regionOf(targets[1].mark)); // the button; its note opens above it
+    await annotate(1, spot(button));
+    await sleep(200);
+    await glide(spot(copyBtn), 900);
+    await sleep(250);
+    ring(pos);
+    setCopy(true);
+    await sleep(1100);
+    setCopy(false);
   }
-  function closeEditor(refocus) {
-    if (!editor) return;
-    const { el, target } = editor;
-    editor = null;
-    el.remove();
-    highlight(null);
-    for (const p of pins) p.setAttribute('aria-expanded', 'false');
-    if (refocus) target.focus({ preventScroll: true });
+
+  async function part3() {
+    await whenInView(regionOf(term));
+    const [x, y] = spot(input, 0, 0);
+    await glide([x + 30, y + 12], 1000);
+    await sleep(250);
+    ring(pos);
+    await sleep(300);
+    // Paste: the markdown is the extension's own format, built from the two live elements.
+    paste.replaceChildren(markdownNodes(formatAll(notes)));
+    input.classList.add('pasted');
+    cursorFade(1, 0, 300);
+    await sleep(700);
+    await scrollTo(paste, paste.scrollHeight - paste.clientHeight, 2400);
+    await sleep(400);
+    // Enter: the message is sent and the assistant starts.
+    input.classList.add('sent');
+    await scrollTo(paste, 0, 300);
+    await sleep(500);
+    await think(outBlocks[0], 1400);
+    await sleep(700);
+    // Each edit appears in the terminal and, with it, on the page.
+    outBlocks[1].classList.add('shown');
+    await sleep(450);
+    root.classList.add('st-gap');
+    await sleep(1300);
+    outBlocks[2].classList.add('shown');
+    await sleep(450);
+    root.classList.add('st-btn');
+    await sleep(1300);
+    outBlocks[3].classList.add('shown');
+    await sleep(900);
   }
-  function save(text) {
-    if (!text) return; // like the extension: an empty note isn't saved
-    const { target, index } = editor;
-    if (index >= 0) {
-      notes[index] = { ...notes[index], text };
-      fresh = index;
-    } else {
-      notes.push(makeNote(target, text));
-      fresh = notes.length - 1;
+
+  // The finished frame, reached by playing through or after any failure.
+  function showFinished() {
+    root.classList.add('st-gap', 'st-btn');
+    targets.forEach((t, i) => {
+      t.mark.classList.remove('hover', 'selected');
+      t.editor.classList.add('closed');
+      t.editor.classList.remove('typing', 'press');
+      t.pin.classList.add('landed');
+      rows[i].classList.add('shown');
+      if (!notes[i]) notes[i] = makeNote(t.el, texts[i]);
+    });
+    panel.classList.add('on', 'has-notes');
+    panel.dataset.n = '2';
+    setCopy(false);
+    if (!paste.childNodes.length) paste.replaceChildren(markdownNodes(formatAll(notes)));
+    paste.scrollTop = 0;
+    input.classList.add('pasted', 'sent');
+    outBlocks[0].innerHTML = readHtml;
+    outBlocks.forEach((b) => b.classList.add('shown'));
+    cursor.style.opacity = 0;
+    finished = true;
+    syncControls();
+  }
+
+  function reset() {
+    cancelAll();
+    paused = false;
+    finished = false;
+    root.classList.remove('st-gap', 'st-btn');
+    notes.length = 0;
+    for (const t of targets) {
+      t.mark.classList.remove('hover', 'selected');
+      t.pin.classList.remove('landed');
+      t.editor.classList.add('closed');
+      t.editor.classList.remove('typing', 'press');
+      t.field.textContent = '';
     }
-    closeEditor(true);
-    renderPins();
-    renderMarkdown();
-    status.textContent = `Note ${fresh + 1} saved. Annotation ${fresh + 1} is in the markdown.`;
+    panel.classList.remove('on', 'has-notes');
+    delete panel.dataset.n;
+    rows.forEach((r) => r.classList.remove('shown'));
+    setCopy(false);
+    input.classList.remove('pasted', 'sent');
+    paste.replaceChildren();
+    paste.scrollTop = 0;
+    outBlocks.forEach((b) => b.classList.remove('shown'));
+    outBlocks[0].innerHTML = readHtml;
+    for (const r of story.querySelectorAll('.fx-ring')) r.remove();
+    cursor.style.opacity = 0;
+    syncControls();
   }
 
-  // ---------- events ----------
-  for (const t of targets) {
-    t.addEventListener('click', () => openEditor(t));
-    t.addEventListener('keydown', (e) => {
-      if (e.target !== t || (e.key !== 'Enter' && e.key !== ' ')) return;
-      e.preventDefault();
-      openEditor(t);
-    });
-    t.addEventListener('pointerenter', () => { if (!editor) highlight(t); });
-    t.addEventListener('pointerleave', () => { if (!editor) highlight(null); });
-    t.addEventListener('focus', () => { if (!editor) highlight(t); });
-    t.addEventListener('blur', () => { if (!editor) highlight(null); });
+  async function play() {
+    try {
+      await part1();
+      await part2();
+      await part3();
+    } catch (error) {
+      if (error instanceof Cancel || error?.name === 'AbortError') return; // Replay took over
+      console.error(error);
+    }
+    showFinished();
   }
-  document.addEventListener('pointerdown', (e) => {
-    if (editor && !editor.el.contains(e.target) && !targets.some((t) => t.contains(e.target)) && !pins.includes(e.target)) closeEditor(false);
+
+  pauseBtn.addEventListener('click', () => setPaused(!paused));
+  replayBtn.addEventListener('click', () => {
+    reset();
+    targets[0].el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    play();
   });
 
-  copyBtn.addEventListener('click', async () => {
-    let label = 'Copied';
-    try { await navigator.clipboard.writeText(formatAll(notes)); } catch { label = 'Copy failed'; }
-    copyBtn.textContent = label;
-    status.textContent = label === 'Copied' ? 'Markdown copied.' : 'The browser blocked the clipboard.';
-    setTimeout(() => { copyBtn.textContent = 'Copy markdown'; }, 1200);
-  });
-  resetBtn.addEventListener('click', () => {
-    closeEditor(false);
-    notes.splice(1);
-    fresh = -1;
-    renderPins();
-    renderMarkdown();
-    md.scrollTo({ top: 0 });
-    status.textContent = 'Your notes were cleared.';
-    targets[0].focus();
-  });
-
-  new ResizeObserver(() => {
-    placePins();
-    placeEditor();
-    if (editor) highlight(editor.target);
-  }).observe(stage);
-
-  renderMarkdown();
-  playHeroIntro();
+  // The static page holds the finished frame; start from the beginning.
+  for (const t of targets) t.field.textContent = '';
+  paste.replaceChildren();
+  pauseBtn.hidden = false;
+  replayBtn.hidden = false;
+  syncControls();
+  play();
 }

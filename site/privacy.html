@@ -43,6 +43,15 @@
         <h2>Clipboard</h2>
         <p>Notes reach the clipboard only when you click a copy button. What you do with the pasted text is up to you and your tools.</p>
 
+        <h2>Permissions</h2>
+        <table class="perms">
+          <tr><th scope="row">activeTab</th><td>Access to the current tab, granted only when you click the icon</td></tr>
+          <tr><th scope="row">scripting</th><td>Adds the annotation script to that tab at that moment</td></tr>
+          <tr><th scope="row">storage</th><td>Saves notes, marker color and theme on your device</td></tr>
+        </table>
+        <p>Poke UI asks for no host permissions, so there is no “read and change all your data” warning at install.</p>
+        <p>After a full reload the pins stay hidden until you click the icon again; the notes are still saved. Browsers don’t allow extensions on <code>chrome://</code> pages or the Web Store.</p>
+
         <h2>Deletion</h2>
         <p>Delete a single note or use Clear all in the panel. Uninstalling the extension removes all stored data.</p>
 
