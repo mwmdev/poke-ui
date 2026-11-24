@@ -1,5 +1,6 @@
 // Generates the Web Store images in store/assets/ with the real extension running in headless Chromium:
-// three 1280x800 screenshots and the 440x280 promo tile, plus the README header lockup. Run: npm run store-assets
+// three 1280x800 screenshots, the 440x280 promo tile and the 1400x560 marquee tile, plus the README header lockup.
+// Run: npm run store-assets
 import fs from 'node:fs';
 import path from 'node:path';
 import { installOverlay } from './overlay.mjs';
@@ -87,6 +88,11 @@ try {
   await page.setViewportSize({ width: 440, height: 280 });
   await page.goto(HOST + '/promo');
   await shot('promo-440x280.png');
+
+  // Marquee tile.
+  await page.setViewportSize({ width: 1400, height: 560 });
+  await page.goto(HOST + '/marquee');
+  await shot('marquee-1400x560.png');
 } finally {
   await close();
 }

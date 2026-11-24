@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Poke UI",
-  "version": "0.1.0",
-  "description": "Annotate page elements and copy the notes as markdown for your AI harness.",
+  "version": "0.1.1",
+  "description": "Annotate page elements and handoff the markdown to your AI harness.",
   "permissions": ["storage", "activeTab", "scripting"],
   "background": { "service_worker": "background.js" },
   "icons": {

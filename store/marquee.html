@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Marquee tile</title>
+  <style>
+    html, body { width: 1400px; height: 560px; margin: 0; overflow: hidden; background: #f4ecdc; }
+    svg { display: block; }
+  </style>
+</head>
+<body>
+<!-- The Web Store marquee tile, 1400x560: the promo tile's family with room for the headline. Paper on the left: the
+     wordmark, the headline and a button being poked. Ink on the right: the markdown that the note becomes. -->
+<svg width="1400" height="560" viewBox="0 0 1400 560" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1400" height="560" fill="#f4ecdc"/>
+  <rect x="900" y="0" width="500" height="560" fill="#1f1b17"/>
+
+  <g font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, 'TeX Gyre Pagella', 'URW Palladio L', 'Book Antiqua', Georgia, serif" fill="#2a241e">
+    <text x="84" y="112" font-weight="700" font-size="36" letter-spacing="-0.7">Poke UI</text>
+    <rect x="84" y="136" width="48" height="3" fill="#b4432a"/>
+    <text x="80" y="262" font-weight="700" font-size="96" letter-spacing="-2.4">Poke it.</text>
+    <text x="84" y="326" font-size="44" letter-spacing="-0.5">Your coding agent</text>
+    <text x="84" y="378" font-size="44" letter-spacing="-0.5">knows exactly where.</text>
+  </g>
+
+  <!-- The element, its highlight, and the pin whose sharp corner points into it. -->
+  <rect x="622" y="442" width="216" height="64" rx="32" fill="#1f4d3a"/>
+  <text x="730" y="482" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif"
+    font-size="22" font-weight="600" fill="#fff">Start growing</text>
+  <rect x="613" y="433" width="234" height="82" rx="4" fill="#b4432a" fill-opacity=".08" stroke="#b4432a" stroke-width="3"/>
+  <!-- tagPath(558, 378, 60, 4): tip at (618, 438) -->
+  <path d="M588 378H588A30 30 0 0 1 618 408V434Q618 438 614 438H588A30 30 0 0 1 558 408A30 30 0 0 1 588 378Z"
+    fill="#b4432a" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+  <text x="588" y="419" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif"
+    font-size="30" font-weight="700" fill="#fff">1</text>
+
+  <!-- The pasted markdown (README, "What you paste"). -->
+  <g font-family="ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="18">
+    <text x="944" y="122" fill="#e9b95c" font-weight="700">### Annotation 1</text>
+    <text x="944" y="168" fill="#efe6d6">Make this the primary button:</text>
+    <text x="944" y="196" fill="#efe6d6">48px tall, bolder label</text>
+    <text x="944" y="242" fill="#9fb08a">- URL:<tspan fill="#b0a493"> http://glasshouse.example</tspan></text>
+    <text x="966" y="270" fill="#b0a493">/subscriptions</text>
+    <text x="944" y="304" fill="#9fb08a">- Selector:<tspan fill="#b0a493"> `button.cta.fill`</tspan></text>
+    <text x="944" y="338" fill="#9fb08a">- Box (document px):</text>
+    <text x="966" y="366" fill="#b0a493">x=502 y=582 width=275 height=37</text>
+  </g>
+  <rect x="944" y="408" width="300" height="8" rx="1" fill="#3a332b"/>
+  <rect x="944" y="428" width="236" height="8" rx="1" fill="#3a332b"/>
+  <rect x="944" y="448" width="268" height="8" rx="1" fill="#3a332b"/>
+</svg>
+</body>
+</html>

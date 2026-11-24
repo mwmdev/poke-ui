@@ -11,7 +11,7 @@ Poke UI
 ## Summary
 
 ```
-Annotate page elements and copy the notes as markdown for your AI harness.
+Annotate page elements and handoff the markdown to your AI harness.
 ```
 
 ## Category
@@ -86,15 +86,16 @@ https://github.com/mwmdev/poke-ui/blob/main/PRIVACY.md
 - `store/assets/screenshot-2-panel.png`: 1280×800
 - `store/assets/screenshot-3-handoff.png`: 1280×800
 - `store/assets/promo-440x280.png`: small promo tile
+- `store/assets/marquee-1400x560.png`: marquee promo tile
 - `store/assets/demo.mp4`: promo video (about 26 s, title and end cards included); the Promo video field takes a YouTube link, so upload it there first
 
-Regenerate the four images in `store/assets/` with `npm run store-assets`, and the video (plus the README's `demo.gif`) with `npm run demo-video`.
+Regenerate the five images in `store/assets/` with `npm run store-assets`, and the video (plus the README's `demo.gif`) with `npm run demo-video`.
 
 ## Manual upload checklist
 
 1. Register the developer account.
 2. `npm run package`
-3. Upload `dist/poke-ui-0.1.0.zip`.
+3. Upload `dist/poke-ui-0.1.1.zip`.
 4. Paste the fields above.
 5. Upload the images.
 6. Set visibility to Public.

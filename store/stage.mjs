@@ -18,6 +18,7 @@ const routes = {
   '/subscriptions': ['store/demo.html', 'text/html'],
   '/paste': ['store/paste.html', 'text/html'],
   '/promo': ['store/promo.html', 'text/html'],
+  '/marquee': ['store/marquee.html', 'text/html'],
   '/card': ['store/card.html', 'text/html'],
   '/icons/logo.svg': ['icons/logo.svg', 'image/svg+xml'],
   '/icons/toolbar/b4432a-32.png': ['icons/toolbar/b4432a-32.png', 'image/png'],
