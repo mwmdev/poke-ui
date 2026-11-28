@@ -1,3 +1,18 @@
+const blockedTimers = new Map();
+async function flashBlocked(tabId) {
+  try {
+    clearTimeout(blockedTimers.get(tabId));
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#a3321f' });
+    await chrome.action.setBadgeText({ tabId, text: '!' });
+    await chrome.action.setTitle({ tabId, title: 'Poke UI cannot annotate this page' });
+    blockedTimers.set(tabId, setTimeout(() => {
+      blockedTimers.delete(tabId);
+      chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+      chrome.action.setTitle({ tabId, title: 'Toggle annotation mode' }).catch(() => {});
+    }, 2500));
+  } catch {}
+}
+
 // A toolbar click lands here.
 async function toggleTab(tab) {
   if (!tab || tab.id == null) return;
@@ -11,6 +26,7 @@ async function toggleTab(tab) {
       await chrome.tabs.sendMessage(tab.id, msg);
     } catch (err) {
       console.warn('poke-ui: cannot annotate this page', err);
+      await flashBlocked(tab.id);
     }
   }
 }

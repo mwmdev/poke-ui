@@ -27,7 +27,7 @@ Click the Poke UI icon in the toolbar (pin it from the extensions menu if it's h
 
 <img src="store/assets/screenshot-1-annotate.png" width="800" alt="Two numbered pins on a plant shop page and the note editor open under a third button">
 
-Click any element. The editor shows the note's number and the element's selector. Type the change and press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel; <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line break. Each note becomes a numbered pin on its element; click a pin to reopen the note.
+Click any element. The editor shows the note's number and the element's selector; use the arrows beside the selector (or <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>) to step up to a parent element or back down. Type the change and press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel; <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line break. Each note becomes a numbered pin on its element; click a pin to reopen the note.
 
 ### <samp>02</samp> Every note in one list, ready to copy.
 
@@ -54,7 +54,7 @@ Make this the primary button: 48px tall, bolder label
 
 - URL: http://glasshouse.example/subscriptions
 - Selector: `button.cta.fill`
-- Box (document px): x=502 y=582 width=275 height=37
+- Box (document px): x=502 y=582 width=275 height=37 (viewport 1440x900)
 - Styles: `background-color: rgb(31, 77, 58); border: 1px solid rgb(31, 77, 58); border-radius: 999px; color: rgb(255, 255, 255); display: block; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; font-size: 15px; font-weight: 500; height: 37px; line-height: normal; margin: 4px 0px 0px; padding: 9px 18px; position: static; width: 275.328px`
 
 ```html
@@ -66,10 +66,10 @@ Make this the primary button: 48px tall, bolder label
 | --- | --- |
 | Note | Your text |
 | URL | The full page URL |
-| Selector | A CSS selector that matches only that element, anchored at a unique `id` when there is one |
-| Box | Position and size in document pixels |
+| Selector | A CSS selector that matches only that element, anchored at a unique `id`, `data-testid`, `data-test` or `aria-label` when present |
+| Box | Position and size in document pixels, plus the viewport dimensions |
 | Styles | 14 computed properties: color, background, font, spacing, border, display, size |
-| HTML | The element's markup, cut at 400 characters |
+| HTML | The element's markup, summarized within 400 characters when longer |
 
 Notes are stored per page URL (the `#hash` is ignored) and follow in-page navigation in single-page apps.
 

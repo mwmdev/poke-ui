@@ -62,12 +62,29 @@
     return s;
   }
 
+  const ANCHOR_ATTRS = ['data-testid', 'data-test', 'aria-label'];
+  function attrAnchor(el) {
+    for (const attr of ANCHOR_ATTRS) {
+      const val = el.getAttribute(attr);
+      if (!val || val.length > 80 || /[\r\n]/.test(val)) continue;
+      const esc = val.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const sel = `${el.localName}[${attr}="${esc}"]`;
+      if (isOnly(sel, el)) return sel;
+    }
+    return null;
+  }
+
   function uniqueSelector(el) {
     if (el === document.documentElement) return 'html';
     const parts = [];
     for (let cur = el; cur && cur !== document.documentElement; cur = cur.parentElement) {
       if (cur.id && isOnly('#' + CSS.escape(cur.id), cur)) {
         parts.unshift('#' + CSS.escape(cur.id));
+        break;
+      }
+      const anchor = attrAnchor(cur);
+      if (anchor) {
+        parts.unshift(anchor);
         break;
       }
       parts.unshift(segment(cur));
@@ -77,16 +94,43 @@
     return parts.join(' > ');
   }
 
+  function snippet(el) {
+    const raw = el.outerHTML;
+    if (raw.length <= SNIPPET_MAX) return raw;
+    const tag = el.localName;
+    const close = raw.endsWith(`</${tag}>`) ? `</${tag}>` : '';
+    const attrs = [...el.attributes].map(({ name, value }) => {
+      if (!value) return name;
+      const v = value.length > 80 ? value.slice(0, 77) + '…' : value;
+      return `${name}="${v.replace(/"/g, '&quot;')}"`;
+    });
+    let open = `<${tag}`;
+    const openBudget = SNIPPET_MAX - close.length - (close ? 48 : 2);
+    for (const a of attrs) {
+      if (open.length + a.length + 2 > openBudget) { open += ' …'; break; }
+      open += ' ' + a;
+    }
+    open += '>';
+    if (!close) return open.slice(0, SNIPPET_MAX);
+    const bodyBudget = SNIPPET_MAX - open.length - close.length;
+    if (bodyBudget <= 3) return (open + close).slice(0, SNIPPET_MAX);
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    const inner = el.children.length
+      ? (text ? `… ${text}` : `<!-- ${el.children.length} children -->`)
+      : text;
+    const body = inner.length > bodyBudget ? inner.slice(0, bodyBudget - 1) + '…' : inner;
+    return open + body + close;
+  }
+
   function makeNote(el, text) {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
-    const html = el.outerHTML;
     return {
       id: crypto.randomUUID(),
       text,
       url: location.href,
       selector: uniqueSelector(el),
-      html: html.length > SNIPPET_MAX ? html.slice(0, SNIPPET_MAX) + '…' : html,
+      html: snippet(el),
       styles: Object.fromEntries(STYLE_PROPS.map((p) => [p, cs.getPropertyValue(p)])),
       rect: {
         x: Math.round(r.left + scrollX),
@@ -94,6 +138,7 @@
         width: Math.round(r.width),
         height: Math.round(r.height),
       },
+      viewport: { width: innerWidth, height: innerHeight },
     };
   }
 
@@ -105,6 +150,7 @@
 
   function formatNote(n, i) {
     const styles = Object.entries(n.styles).map(([k, v]) => `${k}: ${v}`).join('; ');
+    const vp = n.viewport ? ` (viewport ${n.viewport.width}x${n.viewport.height})` : '';
     const f = fence(n.html);
     return [
       `### Annotation ${i + 1}`,
@@ -113,7 +159,7 @@
       '',
       `- URL: ${n.url}`,
       `- Selector: \`${n.selector}\``,
-      `- Box (document px): x=${n.rect.x} y=${n.rect.y} width=${n.rect.width} height=${n.rect.height}`,
+      `- Box (document px): x=${n.rect.x} y=${n.rect.y} width=${n.rect.width} height=${n.rect.height}${vp}`,
       `- Styles: \`${styles}\``,
       '',
       f + 'html',
@@ -127,8 +173,9 @@
 
   // Footer buttons (withText) show their label as visible text too.
   async function copy(text, btn, withText = false) {
-    const label = btn.title;
+    const label = (btn.dataset.label ||= btn.title);
     const say = (t) => (withText ? t : undefined);
+    clearTimeout(btn._copyTimer);
     try {
       await navigator.clipboard.writeText(text);
       setIcon(btn, 'save', 'Copied', say('Copied'));
@@ -136,7 +183,7 @@
       btn.classList.add('failed');
       setIcon(btn, 'close', 'Failed', say('Failed'));
     }
-    setTimeout(() => {
+    btn._copyTimer = setTimeout(() => {
       btn.classList.remove('failed');
       setIcon(btn, 'copy', label, say(label));
     }, 1200);
@@ -164,6 +211,8 @@
       + 'M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
     dark: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z',
     enter: 'M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4',
+    up: 'M12 19V5M6 11l6-6 6 6',
+    down: 'M12 5v14M6 13l6 6 6-6',
   };
   const svg = (icon) => `<svg viewBox="0 0 24 24"><path d="${ICONS[icon]}"/></svg>`;
   // With `text`, the button shows the label visibly next to the icon (footer buttons).
@@ -300,7 +349,11 @@ button svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentC
 
 .editor { width: 320px; padding: 10px; animation: pokeui-fade 120ms var(--ease); }
 .meta { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 8px; }
-.sel { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 11px/1.2 var(--mono); color: var(--muted); }
+.sel { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 11px/1.2 var(--mono); color: var(--muted); }
+.steps { display: flex; align-items: center; gap: 2px; flex: none; }
+.step { width: 22px; height: 22px; color: var(--muted); }
+.step svg { width: 14px; height: 14px; }
+.step:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .field { position: relative; }
 textarea { display: block; width: 100%; min-height: 36px; max-height: 200px; padding: 8px 32px 8px 10px; resize: none;
   field-sizing: content; overflow-y: auto; color: var(--ink); background: var(--sunken); border: 1px solid var(--line);
@@ -344,6 +397,7 @@ textarea:focus { outline: none; border-color: var(--edge); box-shadow: 0 0 0 3px
     }, String(i + 1))));
     syncExpanded();
     position();
+    syncObserver();
 
     panelEl.hidden = !active;
     if (!active) return;
@@ -382,7 +436,7 @@ textarea:focus { outline: none; border-color: var(--edge); box-shadow: 0 0 0 3px
     const rows = notes.map((n, i) => {
       const copyBtn = iconBtn(`Copy note ${i + 1}`, 'copy', { class: 'mini' });
       copyBtn.addEventListener('click', () => copy(formatNote(n, i), copyBtn));
-      return h('div', { class: 'row' + (resolve(n.selector) ? '' : ' missing') },
+      return h('div', { class: 'row' + (resolve(n.selector) ? '' : ' missing'), 'data-id': n.id },
         h('button', { class: 'open', onclick: () => openEditor({ id: n.id }) },
           h('span', { class: 'num' }, String(i + 1)), '  ', h('span', { class: 'text' }, firstLine(n.text))),
         copyBtn,
@@ -429,16 +483,25 @@ textarea:focus { outline: none; border-color: var(--edge); box-shadow: 0 0 0 3px
     addEventListener('pointercancel', end, true);
   });
 
+  const isRectInView = (r) => (r.width > 0 || r.height > 0)
+    && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+
   function position() {
+    const rowsById = panelEl.hidden
+      ? null
+      : new Map([...panelEl.querySelectorAll('.row[data-id]')].map((row) => [row.dataset.id, row]));
     for (const m of markersEl.children) {
       const n = notes[indexOf(m.dataset.id)];
       const el = n && resolve(n.selector);
-      m.hidden = !el;
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
+      const row = rowsById && rowsById.get(m.dataset.id);
+      if (row) row.classList.toggle('missing', !el);
+      const r = el && el.getBoundingClientRect();
+      const visible = !!(r && isRectInView(r));
+      m.hidden = !visible;
+      if (!visible) continue;
       // The tag's sharp bottom-right corner points 3px inside the element's top-left corner.
-      m.style.left = Math.max(2, r.left - m.offsetWidth + 3) + 'px';
-      m.style.top = Math.max(2, r.top - 19) + 'px';
+      m.style.left = Math.max(2, Math.min(r.left - m.offsetWidth + 3, innerWidth - m.offsetWidth - 2)) + 'px';
+      m.style.top = Math.max(2, Math.min(r.top - 19, innerHeight - m.offsetHeight - 2)) + 'px';
     }
     if (selected) highlight(selected);
   }
@@ -463,46 +526,102 @@ textarea:focus { outline: none; border-color: var(--edge); box-shadow: 0 0 0 3px
 
   function openEditor({ id = null, target = null }) {
     const existing = id && notes[indexOf(id)];
-    const anchor = target || (existing && resolve(existing.selector));
+    const initial = target || (existing && resolve(existing.selector)) || null;
+    let current = initial;
+    const childStack = [];
+    const parentOf = (el) => {
+      const p = el && el.isConnected ? el.parentElement : null;
+      return p && p !== document.body && p !== document.documentElement ? p : null;
+    };
 
     // One line that grows as the text wraps. Enter saves (Shift+Enter adds a line break); Esc cancels via the
-    // window-level keydown handler. Copy and delete live on the panel rows.
+    // window-level keydown handler. Alt+ArrowUp/Down steps parent/child. Copy and delete live on the panel rows.
     const input = h('textarea', { rows: 1, 'aria-label': 'Note', placeholder: 'Note', autocomplete: 'off' });
     input.value = existing ? existing.text : '';
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); onSave(); }
+      else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowUp') { e.preventDefault(); stepUp(); }
+      else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowDown') { e.preventDefault(); stepDown(); }
     });
 
     async function onSave() {
       const text = input.value.trim();
       if (!text) return;
       const i = indexOf(id);
-      if (i >= 0) notes[i] = { ...notes[i], text };
-      else notes.push(makeNote(target, text));
+      if (i >= 0) {
+        notes[i] = current && current.isConnected
+          ? { ...makeNote(current, text), id: notes[i].id }
+          : { ...notes[i], text };
+      } else {
+        if (!current || !current.isConnected) return;
+        notes.push(makeNote(current, text));
+      }
       await save();
       closeEditor();
       render();
     }
 
+    const selEl = h('span', { class: 'sel' });
+    const upBtn = iconBtn('Select parent', 'up', { class: 'step', onclick: () => { stepUp(); input.focus(); } });
+    const downBtn = iconBtn('Select child', 'down', { class: 'step', onclick: () => { stepDown(); input.focus(); } });
+    function syncTarget() {
+      const selector = current && current.isConnected
+        ? uniqueSelector(current)
+        : (existing ? existing.selector : '');
+      selEl.textContent = selector.split(' > ').pop();
+      selEl.title = selector;
+      upBtn.disabled = !parentOf(current);
+      downBtn.disabled = !childStack.some((el) => el && el.isConnected);
+      selected = current && current.isConnected ? current : null;
+      highlight(selected);
+    }
+    function stepUp() {
+      const p = parentOf(current);
+      if (!p) return;
+      childStack.push(current);
+      current = p;
+      syncTarget();
+    }
+    function stepDown() {
+      while (childStack.length) {
+        const next = childStack.pop();
+        if (next && next.isConnected) {
+          current = next;
+          syncTarget();
+          return;
+        }
+      }
+      syncTarget();
+    }
+
     editorEl.dataset.id = id || '';
     const enterHint = h('span', { class: 'enter-hint', 'aria-hidden': 'true', title: 'Enter to save' });
     enterHint.innerHTML = svg('enter');
-    const selector = existing ? existing.selector : target ? uniqueSelector(target) : '';
     const num = existing ? indexOf(id) + 1 : notes.length + 1;
     editorEl.replaceChildren(
       h('div', { class: 'meta' },
         h('span', { class: 'num' }, String(num)),
-        h('span', { class: 'sel', title: selector }, selector.split(' > ').pop())),
+        selEl,
+        h('span', { class: 'steps' }, upBtn, downBtn)),
       h('div', { class: 'field' }, input, enterHint));
 
-    selected = anchor;
-    highlight(selected);
+    if (initial && initial.isConnected) {
+      const r0 = initial.getBoundingClientRect();
+      if ((r0.width > 0 || r0.height > 0) && !isRectInView(r0)) {
+        initial.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        position();
+      }
+    }
+
+    syncTarget();
     editorEl.hidden = false;
     syncExpanded();
-    const r = anchor ? anchor.getBoundingClientRect() : { left: 16, top: 16, bottom: 16 };
+    const r0 = initial && initial.isConnected ? initial.getBoundingClientRect() : null;
+    const r = r0 && (r0.width > 0 || r0.height > 0) ? r0 : { left: 16, top: 16, bottom: 16 };
     const { offsetWidth: w, offsetHeight: eh } = editorEl;
+    const preferredTop = r.bottom + 8 + eh > innerHeight ? r.top - eh - 8 : r.bottom + 8;
     editorEl.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
-    editorEl.style.top = (r.bottom + 8 + eh > innerHeight ? Math.max(8, r.top - eh - 8) : r.bottom + 8) + 'px';
+    editorEl.style.top = Math.max(8, Math.min(preferredTop, innerHeight - eh - 8)) + 'px';
     input.focus();
   }
 
@@ -560,6 +679,28 @@ textarea:focus { outline: none; border-color: var(--edge); box-shadow: 0 0 0 3px
   };
   addEventListener('scroll', schedule, true);
   addEventListener('resize', schedule);
+
+  // Track dynamic DOM updates (async SPA mounts, accordions, modals, class/style toggles) only while notes exist.
+  let obsTimer = 0;
+  let observing = false;
+  const observer = new MutationObserver((records) => {
+    if (obsTimer || !records.some((r) => r.target !== host && !host.contains(r.target))) return;
+    obsTimer = setTimeout(() => { obsTimer = 0; schedule(); }, 100);
+  });
+  function syncObserver() {
+    const want = notes.length > 0 && !!document.body;
+    if (want === observing) return;
+    observing = want;
+    if (want) {
+      observer.observe(document.body, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'],
+      });
+    } else {
+      observer.disconnect();
+      clearTimeout(obsTimer);
+      obsTimer = 0;
+    }
+  }
 
   // In-page navigation (pushState/back/forward) keeps this script alive: switch to the new page's notes.
   // Page pushState calls can't be observed from this isolated world, so poll.

@@ -87,7 +87,9 @@ test('annotate, persist, edit, delete, copy one and all', async ({ context, serv
   await expect(page.locator('poke-ui-root .panel')).toBeHidden();
   await marker(1).click();
   await expect(page.locator('poke-ui-root .panel')).toBeVisible();
-  await expect(page.locator('poke-ui-root .editor button')).toHaveCount(0);
+  await expect(page.locator('poke-ui-root .editor button')).toHaveCount(2);
+  await expect(button('Select parent')).toBeVisible();
+  await expect(button('Select child')).toBeVisible();
   await page.getByRole('textbox', { name: 'Note' }).fill('Make the button green');
   await page.getByRole('textbox', { name: 'Note' }).press('Enter');
 
@@ -506,4 +508,349 @@ test('notes follow in-page navigation', async ({ context, server }) => {
     .flatMap(([, list]) => list.map((note) => note.text));
   expect(textsAt('/a')).toEqual(['on a']);
   expect(textsAt('/b')).toEqual(['on b']);
+});
+
+test('editor steps target up to parent and back down to child', async ({ context, server }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(server).origin });
+  let [worker] = context.serviceWorkers();
+  worker ||= await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  await page.goto(server);
+  await page.bringToFront();
+  // Add a nested card > button > span structure to test multi-level stepping.
+  await page.evaluate(() => {
+    const card = document.createElement('section');
+    card.className = 'promo-card';
+    card.dataset.testid = 'card';
+    card.innerHTML = '<button class="card-cta" data-testid="card-btn"><span class="label" data-testid="card-span">Start</span></button>';
+    document.body.append(card);
+  });
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    await toggleTab(tab);
+  });
+
+  const upBtn = page.getByRole('button', { name: 'Select parent', exact: true });
+  const downBtn = page.getByRole('button', { name: 'Select child', exact: true });
+  const field = page.getByRole('textbox', { name: 'Note' });
+  const editor = page.locator('poke-ui-root .editor');
+  const highlight = page.locator('poke-ui-root .highlight');
+  const boxOf = async (locator) => {
+    const b = await locator.boundingBox();
+    return b && [b.x, b.y, b.width, b.height].map(Math.round);
+  };
+  const testidFor = (selector) => page.evaluate((sel) => {
+    const all = document.querySelectorAll(sel);
+    return all.length === 1 ? all[0].dataset.testid : `matches:${all.length}`;
+  }, selector);
+
+  // 1. Click inner span, step up to button, step down to span, step up to button, and press Enter directly.
+  await page.locator('[data-testid="card-span"]').click();
+  await expect(editor).toBeVisible();
+  const editorBox = await boxOf(editor);
+  await expect(downBtn).toBeDisabled();
+  await expect(upBtn).toBeEnabled();
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('span[data-testid="card-span"]');
+
+  await upBtn.click();
+  await expect(field).toBeFocused();
+  await expect(downBtn).toBeEnabled();
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('button[data-testid="card-btn"]');
+  expect(await boxOf(highlight)).toEqual(await boxOf(page.locator('[data-testid="card-btn"]')));
+  // Editor stays anchored where it opened so the stepper buttons don't jump under the cursor.
+  expect(await boxOf(editor)).toEqual(editorBox);
+
+  // Stepping up to card (direct child of body) hits the ceiling and disables Select parent.
+  await upBtn.click();
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('section[data-testid="card"]');
+  await expect(upBtn).toBeDisabled();
+  expect(await boxOf(highlight)).toEqual(await boxOf(page.locator('[data-testid="card"]')));
+
+  // Step back down to button, then span (Select child disables again), then Alt+ArrowUp to button.
+  await downBtn.click();
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('button[data-testid="card-btn"]');
+  await expect(upBtn).toBeEnabled();
+  await downBtn.click();
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('span[data-testid="card-span"]');
+  await expect(downBtn).toBeDisabled();
+
+  await field.press('Alt+ArrowUp');
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('button[data-testid="card-btn"]');
+  await field.press('Alt+ArrowDown');
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('span[data-testid="card-span"]');
+  await field.press('Alt+ArrowUp');
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('button[data-testid="card-btn"]');
+
+  await field.fill('Bigger CTA');
+  await field.press('Enter');
+  await expect(editor).toBeHidden();
+
+  await page.getByRole('button', { name: 'Copy note 1', exact: true }).click();
+  const copiedNew = await readClipboard(page);
+  expect(await testidFor(selectorsIn(copiedNew)[0])).toBe('card-btn');
+  expect(copiedNew).toContain('<button class="card-cta"');
+
+  // 2. Re-targeting an existing note: Esc discards target change; Enter commits it.
+  await page.getByRole('button', { name: 'Note 1', exact: true }).click();
+  await expect(editor).toBeVisible();
+  await upBtn.click();
+  await expect(page.locator('poke-ui-root .editor .sel')).toHaveText('section[data-testid="card"]');
+  await field.press('Escape');
+  await page.getByRole('button', { name: 'Copy note 1', exact: true }).click();
+  expect(await testidFor(selectorsIn(await readClipboard(page))[0])).toBe('card-btn');
+
+  await page.getByRole('button', { name: 'Note 1', exact: true }).click();
+  await upBtn.click();
+  await field.press('Enter');
+  await page.getByRole('button', { name: 'Copy note 1', exact: true }).click();
+  const copiedRetargeted = await readClipboard(page);
+  expect(await testidFor(selectorsIn(copiedRetargeted)[0])).toBe('card');
+  expect(copiedRetargeted).toContain('<section class="promo-card"');
+
+  // 3. Missing element disables both steppers while still allowing text edits.
+  await page.evaluate(() => document.querySelector('[data-testid="card"]').remove());
+  await page.locator('poke-ui-root .row .open').first().click();
+  await expect(upBtn).toBeDisabled();
+  await expect(downBtn).toBeDisabled();
+  await field.fill('Card was removed');
+  await field.press('Enter');
+  await expect(page.locator('poke-ui-root .row')).toHaveText(['1  Card was removed']);
+});
+
+test('off-screen and hidden pins hide, and opening an off-screen note scrolls it into view', async ({ context, server }) => {
+  let [worker] = context.serviceWorkers();
+  worker ||= await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  await page.goto(server);
+  await page.bringToFront();
+  // Create a tall page with a far-below button so we can scroll elements out of view.
+  await page.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '2400px';
+    const far = document.createElement('button');
+    far.id = 'far-btn';
+    far.dataset.testid = 'far';
+    far.textContent = 'Far button';
+    document.body.append(spacer, far);
+  });
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    await toggleTab(tab);
+  });
+
+  const field = page.getByRole('textbox', { name: 'Note' });
+  const editor = page.locator('poke-ui-root .editor');
+  const marker1 = page.getByRole('button', { name: 'Note 1', exact: true });
+  const marker2 = page.getByRole('button', { name: 'Note 2', exact: true });
+
+  // Annotate top heading (note 1) and far-bottom button (note 2).
+  await page.locator('[data-testid="title"]').click();
+  await field.fill('Top heading');
+  await field.press('Enter');
+  await page.locator('[data-testid="far"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-testid="far"]').click();
+  await field.fill('Bottom button');
+  await field.press('Enter');
+
+  // While scrolled to the bottom, note 1's pin (above viewport) must be hidden instead of clamped at top: 2px.
+  await expect(marker1).toBeHidden();
+  await expect(marker2).toBeVisible();
+
+  // Scroll back to top: note 1 is visible, note 2 (below viewport) is hidden.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(marker1).toBeVisible();
+  await expect(marker2).toBeHidden();
+
+  // Clicking note 2 in the panel scrolls the far element into view and keeps the editor inside the viewport.
+  await page.locator('poke-ui-root .row .open').nth(1).click();
+  await expect(editor).toBeVisible();
+  const vp = page.viewportSize();
+  const farBox = await page.locator('[data-testid="far"]').boundingBox();
+  const edBox = await editor.boundingBox();
+  expect(farBox.y).toBeGreaterThanOrEqual(0);
+  expect(farBox.y + farBox.height).toBeLessThanOrEqual(vp.height);
+  expect(edBox.y).toBeGreaterThanOrEqual(0);
+  expect(edBox.y + edBox.height).toBeLessThanOrEqual(vp.height);
+  await field.press('Escape');
+
+  // Hiding an annotated element with display: none hides its pin instead of pinning at (2, 2).
+  await page.evaluate(() => {
+    document.querySelector('[data-testid="far"]').style.display = 'none';
+  });
+  await expect(marker2).toBeHidden();
+});
+
+test('pins and missing rows track dynamic DOM and async SPA updates', async ({ context, server }) => {
+  let [worker] = context.serviceWorkers();
+  worker ||= await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  await page.goto(server + 'async');
+  await page.bringToFront();
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    await toggleTab(tab);
+  });
+
+  const field = page.getByRole('textbox', { name: 'Note' });
+  const marker1 = page.getByRole('button', { name: 'Note 1', exact: true });
+  const row1 = page.locator('poke-ui-root .row').first();
+
+  await page.locator('[data-testid="buy"]').click();
+  await field.fill('Watch this button');
+  await field.press('Enter');
+  await expect(marker1).toBeVisible();
+
+  // 1. Layout shift without scroll/resize moves the pin automatically.
+  const before = await marker1.boundingBox();
+  const buyBefore = await page.locator('[data-testid="buy"]').boundingBox();
+  await page.evaluate(() => {
+    const banner = document.createElement('div');
+    banner.style.height = '120px';
+    document.body.prepend(banner);
+  });
+  const buyAfter = await page.locator('[data-testid="buy"]').boundingBox();
+  const expectedShift = Math.round(buyAfter.y - buyBefore.y);
+  expect(expectedShift).toBeGreaterThanOrEqual(120);
+  await expect.poll(async () => Math.round((await marker1.boundingBox()).y - before.y)).toBe(expectedShift);
+
+  // 2. Removing and re-inserting the element toggles .missing in place without clearing an armed delete button.
+  await page.getByRole('button', { name: 'Delete note 1', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Confirm delete note 1', exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.__savedBuy = document.querySelector('[data-testid="buy"]');
+    window.__savedBuy.remove();
+  });
+  await expect(marker1).toBeHidden();
+  await expect(row1).toHaveClass(/\bmissing\b/);
+  await expect(page.getByRole('button', { name: 'Confirm delete note 1', exact: true })).toBeVisible();
+
+  await page.evaluate(() => document.body.append(window.__savedBuy));
+  await expect(marker1).toBeVisible();
+  await expect(row1).not.toHaveClass(/\bmissing\b/);
+
+  // 3. Async SPA mount after pushState recovers pin and clears .missing automatically.
+  await page.evaluate(() => {
+    window.__savedBuy.remove();
+    history.pushState({}, '', '/other');
+  });
+  await expect(page.locator('poke-ui-root .row')).toHaveCount(0);
+  await page.evaluate(() => history.pushState({}, '', '/async'));
+  await expect(row1).toHaveClass(/\bmissing\b/);
+  await expect(marker1).toBeHidden();
+
+  await page.evaluate(() => document.body.append(window.__savedBuy));
+  await expect(marker1).toBeVisible();
+  await expect(row1).not.toHaveClass(/\bmissing\b/);
+});
+
+test('handoff includes viewport, attribute selectors, smart HTML truncation, and refreshes on edit', async ({ context, server }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(server).origin });
+  let [worker] = context.serviceWorkers();
+  worker ||= await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  await page.goto(server + 'context');
+  await page.bringToFront();
+
+  await page.evaluate(() => {
+    const longClasses = Array.from({ length: 30 }, (_, i) => `tw-utility-class-name-${i}`).join(' ');
+    const card = document.createElement('article');
+    card.className = longClasses;
+    card.setAttribute('aria-label', 'Pricing "Pro" plan');
+    card.innerHTML = '<h2>Pro Plan</h2><ul><li>Unlimited projects</li><li>Priority support</li></ul>';
+    const plain = document.createElement('div');
+    plain.className = 'plain-box';
+    plain.textContent = 'Initial copy';
+    document.body.append(card, plain);
+  });
+
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    await toggleTab(tab);
+  });
+
+  const field = page.getByRole('textbox', { name: 'Note' });
+  const vp = page.viewportSize();
+
+  // 1. Long Tailwind-like element with aria-label: attribute selector + smart <=400 char snippet + viewport.
+  await page.locator('article h2').click();
+  await field.press('Alt+ArrowUp');
+  await field.fill('Tighten card padding');
+  await field.press('Enter');
+  await page.getByRole('button', { name: 'Copy note 1', exact: true }).click();
+  const md1 = await readClipboard(page);
+  expect(md1).toContain(`(viewport ${vp.width}x${vp.height})`);
+  expect(selectorsIn(md1)[0]).toBe('article[aria-label="Pricing \\"Pro\\" plan"]');
+  const htmlBlock = md1.match(/```html\n([\s\S]*?)\n```/)[1];
+  expect(htmlBlock.length).toBeLessThanOrEqual(400);
+  expect(htmlBlock).toMatch(/^<article [^>]+>/);
+  expect(htmlBlock).toContain('Pro Plan Unlimited projects Priority support');
+  expect(htmlBlock).toMatch(/<\/article>$/);
+
+  // 2. Editing text on an existing note refreshes its HTML/Box when the element still resolves.
+  await page.locator('.plain-box').click();
+  await field.fill('Fix wording');
+  await field.press('Enter');
+  await page.evaluate(() => {
+    const el = document.querySelector('.plain-box');
+    el.textContent = 'Updated copy';
+    el.style.width = '333px';
+  });
+  await page.getByRole('button', { name: 'Note 2', exact: true }).click();
+  await field.fill('Fix wording again');
+  await field.press('Enter');
+  await page.getByRole('button', { name: 'Copy note 2', exact: true }).click();
+  const md2 = await readClipboard(page);
+  expect(md2).toContain('Updated copy');
+  expect(md2).toContain('width=333');
+
+  // 3. Legacy stored note without viewport formats cleanly without "undefined".
+  await worker.evaluate(async (url) => {
+    const key = 'notes:' + url;
+    const stored = await chrome.storage.local.get(key);
+    const list = stored[key] || [];
+    delete list[0].viewport;
+    await chrome.storage.local.set({ [key]: list });
+  }, server + 'context');
+  await page.getByRole('button', { name: 'Copy note 1', exact: true }).click();
+  const legacyMd = await readClipboard(page);
+  expect(legacyMd).not.toContain('undefined');
+  expect(legacyMd).not.toContain('(viewport');
+});
+
+test('rapid copy clicks restore the original label and restricted pages show a badge', async ({ context, server }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(server).origin });
+  let [worker] = context.serviceWorkers();
+  worker ||= await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  await page.goto(server);
+  await page.bringToFront();
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    await toggleTab(tab);
+  });
+
+  await page.locator('[data-testid="buy"]').click();
+  await page.getByRole('textbox', { name: 'Note' }).fill('Check copy');
+  await page.getByRole('textbox', { name: 'Note' }).press('Enter');
+
+  // Double-clicking Copy all within 1.2s must still restore its label to "Copy all" (not stick on "Copied").
+  const copyAll = page.locator('poke-ui-root .copy-all');
+  await copyAll.click();
+  await expect(copyAll).toHaveText('Copied');
+  await copyAll.click();
+  await expect(copyAll).toHaveText('Copy all', { timeout: 3000 });
+
+  // Clicking the toolbar icon on a restricted chrome:// page sets a brief '!' badge and tooltip.
+  const restricted = await context.newPage();
+  await restricted.goto('chrome://version');
+  await restricted.bringToFront();
+  const feedback = await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    await toggleTab(tab);
+    return {
+      badge: await chrome.action.getBadgeText({ tabId: tab.id }),
+      title: await chrome.action.getTitle({ tabId: tab.id }),
+    };
+  });
+  expect(feedback).toEqual({ badge: '!', title: 'Poke UI cannot annotate this page' });
 });
